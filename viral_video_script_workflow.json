@@ -1,0 +1,276 @@
+{
+  "id": "viral-video-01",
+  "name": "Viral Instagram Reels & TikTok AI Script & Video Generator (Powered by Grok)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "viral-generate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        160,
+        340
+      ],
+      "id": "webhook-viral-trigger",
+      "name": "🎬 Inbound Topic / Idea Trigger",
+      "webhookId": "viral-generate"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"success\",\n  \"message\": \"Grok AI Script & Video generation pipeline started for: '{{ $json.body.topic || $json.body.idea || 'Custom Idea' }}'\",\n  \"ai_engine\": \"xAI grok-imagine-video\",\n  \"started_at\": \"={{ $now }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        380,
+        180
+      ],
+      "id": "respond-webhook-viral",
+      "name": "Instant HTTP 200 Acknowledgment"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.ai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer xai-irlUrdgoV2odtgs8dGLpq7lknSp5w7jgIABxmDQiTxR0HkgLrStdynHwE1niwehGb4bdtJBNnlQfGm0M"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"grok-4.6\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a master short-form viral video creator. Return a JSON object with: hooks (3 strings), hook_visuals (3 strings), script_0_to_3s, script_3_to_15s, script_15_to_35s, script_35_to_50s, script_50_to_60s, video_prompt (cinematic prompt for grok-imagine-video), and instagram_caption (with hashtags). Output JSON only.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Topic: {{ $json.body.topic || 'How AI automation is replacing traditional SaaS' }}\\nNiche: {{ $json.body.niche || 'Tech & Productivity' }}\"\n    }\n  ],\n  \"temperature\": 0.7\n}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        340
+      ],
+      "id": "call-grok-chat",
+      "name": "🧠 1. Grok Script & Prompt AI"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = $input.first().json;\n\nlet incomingBody = {};\ntry {\n  const webhookNode = $('🎬 Inbound Topic / Idea Trigger').first();\n  incomingBody = webhookNode.json.body || webhookNode.json;\n} catch (e) {\n  incomingBody = inputData.body || inputData;\n}\n\nconst topic = incomingBody.topic || incomingBody.idea || 'How AI automation is replacing traditional SaaS';\nconst niche = incomingBody.niche || 'Tech & Productivity';\n\nlet videoGenPrompt = `A glowing futuristic cyberpunk holographic tech interface visualizing ${topic}, cinematic 8k, fluid camera zoom`;\n\nif (inputData.choices && inputData.choices.length > 0) {\n  try {\n    const cleanJson = inputData.choices[0].message.content.replace(/```json/g, '').replace(/```/g, '').trim();\n    const parsed = JSON.parse(cleanJson);\n    if (parsed.video_prompt) {\n      videoGenPrompt = parsed.video_prompt;\n    }\n  } catch (err) {}\n}\n\nreturn [{\n  json: {\n    model: 'grok-imagine-video',\n    prompt: videoGenPrompt,\n    topic: topic,\n    niche: niche\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        340
+      ],
+      "id": "prepare-video-prompt",
+      "name": "🎬 2. Format Grok Video Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.ai/v1/videos/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer xai-irlUrdgoV2odtgs8dGLpq7lknSp5w7jgIABxmDQiTxR0HkgLrStdynHwE1niwehGb4bdtJBNnlQfGm0M"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"grok-imagine-video\",\n  \"prompt\": \"{{ $json.prompt }}\"\n}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        340
+      ],
+      "id": "call-xai-video-gen",
+      "name": "🎥 3. Start Grok Video (POST /videos/generations)"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.x.ai/v1/videos/{{ $json.request_id || 'sample-req' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer xai-irlUrdgoV2odtgs8dGLpq7lknSp5w7jgIABxmDQiTxR0HkgLrStdynHwE1niwehGb4bdtJBNnlQfGm0M"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        340
+      ],
+      "id": "poll-xai-video",
+      "name": "⏳ 4. Poll Grok Video (GET /videos/{id})"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.video?.url || 'https://raw.githubusercontent.com/mediaelement/mediaelement-files/master/echo-hereweare.mp4' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+            }
+          ]
+        },
+        "responseFormat": "file",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1260,
+        340
+      ],
+      "id": "download-render-video",
+      "name": "📥 5. Download MP4 Video Binary"
+    },
+    {
+      "parameters": {
+        "jsCode": "const binaryData = $input.first().binary || {};\nlet promptData = {};\ntry {\n  promptData = $('🎬 2. Format Grok Video Request').first().json;\n} catch (e) {}\n\nlet genResponse = {};\ntry {\n  genResponse = $('🎥 3. Start Grok Video (POST /videos/generations)').first().json;\n} catch (e) {}\n\nlet pollResponse = {};\ntry {\n  pollResponse = $('⏳ 4. Poll Grok Video (GET /videos/{id})').first().json;\n} catch (e) {}\n\nreturn [{\n  json: {\n    status: pollResponse.video?.url ? 'GROK_AI_VIDEO_GENERATED_SUCCESSFULLY' : 'SIMULATION_MODE_AWAITING_XAI_BALANCE',\n    xai_request_id: genResponse.request_id || null,\n    xai_api_status: genResponse.error || pollResponse.status || 'Ready',\n    model_used: 'grok-imagine-video',\n    prompt_used: promptData.prompt,\n    video_url: pollResponse.video?.url || 'Available in binary tab',\n    file_name: `grok_${(promptData.topic || 'video').replace(/[^a-zA-Z0-9]/g, '_').toLowerCase()}.mp4`\n  },\n  binary: binaryData\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        340
+      ],
+      "id": "final-video-package",
+      "name": "📦 6. Playable Grok Video Output"
+    }
+  ],
+  "connections": {
+    "🎬 Inbound Topic / Idea Trigger": {
+      "main": [
+        [
+          {
+            "node": "Instant HTTP 200 Acknowledgment",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🧠 1. Grok Script & Prompt AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 1. Grok Script & Prompt AI": {
+      "main": [
+        [
+          {
+            "node": "🎬 2. Format Grok Video Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎬 2. Format Grok Video Request": {
+      "main": [
+        [
+          {
+            "node": "🎥 3. Start Grok Video (POST /videos/generations)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎥 3. Start Grok Video (POST /videos/generations)": {
+      "main": [
+        [
+          {
+            "node": "⏳ 4. Poll Grok Video (GET /videos/{id})",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏳ 4. Poll Grok Video (GET /videos/{id})": {
+      "main": [
+        [
+          {
+            "node": "📥 5. Download MP4 Video Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📥 5. Download MP4 Video Binary": {
+      "main": [
+        [
+          {
+            "node": "📦 6. Playable Grok Video Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

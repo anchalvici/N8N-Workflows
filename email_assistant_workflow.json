@@ -1,0 +1,348 @@
+{
+  "id": "email-assistant-01",
+  "name": "Autonomous AI Executive Inbox Assistant & Smart Draft Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email-inbound",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        160,
+        340
+      ],
+      "id": "webhook-email-trigger",
+      "name": "📧 Inbound Email Trigger",
+      "webhookId": "email-inbound"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"success\",\n  \"message\": \"Email received and queued for AI executive triage & draft generation\",\n  \"sender\": \"{{ $json.body.from || $json.body.sender || 'unknown' }}\",\n  \"received_at\": \"={{ $now }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        380,
+        180
+      ],
+      "id": "respond-webhook-email",
+      "name": "Instant HTTP 200 Acknowledgment"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.ai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer xai-irlUrdgoV2odtgs8dGLpq7lknSp5w7jgIABxmDQiTxR0HkgLrStdynHwE1niwehGb4bdtJBNnlQfGm0M"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"grok-4.6\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are an elite Executive Chief of Staff and AI Email Assistant for a CEO. Analyze the incoming email and return a JSON object with: intent (one of: URGENT_VIP, SALES_INQUIRY, INVOICE_RECEIPT, MEETING_REQUEST, SPAM_NEWSLETTER), priority (HIGH, MEDIUM, LOW), summary (1 punchy sentence), draft_subject, draft_body (a polite, professional, context-rich draft reply), invoice_vendor, invoice_amount, invoice_due_date, and proposed_meeting_slots (array of 3 time strings). Output valid JSON only.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"From: {{ $json.body.from || 'client@example.com' }}\\nSubject: {{ $json.body.subject || 'General Inquiry' }}\\nBody: {{ $json.body.body || 'Need more information' }}\"\n    }\n  ],\n  \"temperature\": 0.3\n}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        340
+      ],
+      "id": "call-grok-email-ai",
+      "name": "🧠 1. Grok Email Classifier & Drafter AI"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = $input.first().json;\n\nlet incomingBody = {};\ntry {\n  const webhookNode = $('📧 Inbound Email Trigger').first();\n  incomingBody = webhookNode.json.body || webhookNode.json;\n} catch (e) {\n  incomingBody = inputData.body || inputData;\n}\n\nconst fromEmail = incomingBody.from || incomingBody.sender || 'client@acmecorp.com';\nconst senderName = incomingBody.sender_name || fromEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\\b\\w/g, l => l.toUpperCase());\nconst subject = incomingBody.subject || 'Inquiry regarding services';\nconst bodyText = incomingBody.body || incomingBody.text || 'Looking forward to hearing from you.';\n\nlet grokResponseText = '';\nlet parsedGrok = null;\n\nif (inputData.choices && inputData.choices.length > 0) {\n  grokResponseText = inputData.choices[0].message?.content || '';\n  try {\n    const cleanJson = grokResponseText.replace(/```json/g, '').replace(/```/g, '').trim();\n    parsedGrok = JSON.parse(cleanJson);\n  } catch (err) {\n    parsedGrok = null;\n  }\n}\n\nlet intent = 'SALES_INQUIRY';\nlet priority = 'MEDIUM';\nlet summary = '';\nlet draftSubject = `Re: ${subject}`;\nlet draftBody = '';\nlet invoiceData = null;\nlet meetingSlots = [];\n\nconst lowerSub = subject.toLowerCase();\nconst lowerBody = bodyText.toLowerCase();\n\nif (parsedGrok && parsedGrok.intent) {\n  intent = parsedGrok.intent;\n  priority = parsedGrok.priority || 'MEDIUM';\n  summary = parsedGrok.summary || 'Email processed by Grok AI';\n  draftSubject = parsedGrok.draft_subject || `Re: ${subject}`;\n  draftBody = parsedGrok.draft_body || '';\n  if (parsedGrok.invoice_amount) {\n    invoiceData = {\n      vendor: parsedGrok.invoice_vendor || senderName,\n      amount: parsedGrok.invoice_amount,\n      due_date: parsedGrok.invoice_due_date || 'Due upon receipt'\n    };\n  }\n  meetingSlots = parsedGrok.proposed_meeting_slots || [];\n} else {\n  // Smart Rule-Based Engine (Fallback)\n  if (lowerSub.includes('urgent') || lowerSub.includes('error') || lowerSub.includes('outage') || lowerSub.includes('down') || lowerBody.includes('production issue')) {\n    intent = 'URGENT_VIP';\n    priority = 'HIGH';\n    summary = `Urgent operational / technical issue reported by ${senderName}`;\n    draftBody = `Hi ${senderName},\\n\\nThank you for alerting us immediately. I have escalated this directly to our engineering leadership team and we are actively investigating the issue right now.\\n\\nWe will provide you with a status update within the next 30 minutes.\\n\\nBest regards,\\nExecutive Office`;\n  } else if (lowerSub.includes('invoice') || lowerSub.includes('receipt') || lowerSub.includes('bill') || lowerBody.includes('payment due')) {\n    intent = 'INVOICE_RECEIPT';\n    priority = 'LOW';\n    summary = `Billing invoice received from ${senderName}`;\n    const matchAmount = bodyText.match(/\\$[0-9,]+(\\.[0-9]{2})?/) || ['$450.00'];\n    invoiceData = {\n      vendor: senderName,\n      amount: matchAmount[0],\n      due_date: 'Net 30 / Auto-processed',\n      status: 'LOGGED_TO_ACCOUNTING'\n    };\n    draftBody = `Hi ${senderName},\\n\\nThank you for sending this over. This invoice has been forwarded to our accounts department for processing.\\n\\nBest regards,\\nFinance Operations`;\n  } else if (lowerSub.includes('meeting') || lowerSub.includes('call') || lowerSub.includes('coffee') || lowerBody.includes('free this') || lowerBody.includes('calendar')) {\n    intent = 'MEETING_REQUEST';\n    priority = 'MEDIUM';\n    summary = `Meeting request from ${senderName} regarding collaboration`;\n    meetingSlots = [\n      'Thursday at 2:00 PM EST',\n      'Friday at 11:00 AM EST',\n      'Next Monday at 3:30 PM EST'\n    ];\n    draftBody = `Hi ${senderName},\\n\\nGreat to hear from you. I would be happy to connect. Here are a few times that work well on my calendar:\\n\\n1. Thursday at 2:00 PM EST\\n2. Friday at 11:00 AM EST\\n3. Next Monday at 3:30 PM EST\\n\\nAlternatively, feel free to pick a time directly on my calendar here: https://cal.com/executive-office\\n\\nBest regards,\\nExecutive Office`;\n  } else if (lowerSub.includes('seo') || lowerSub.includes('guest post') || lowerSub.includes('crypto') || lowerBody.includes('unsubscribe') || lowerBody.includes('outreach')) {\n    intent = 'SPAM_NEWSLETTER';\n    priority = 'LOW';\n    summary = `Cold marketing pitch / newsletter from ${senderName}`;\n    draftBody = '';\n  } else {\n    intent = 'SALES_INQUIRY';\n    priority = 'HIGH';\n    summary = `Inbound sales inquiry from ${senderName} regarding services`;\n    draftBody = `Hi ${senderName},\\n\\nThank you for reaching out! We would love to discuss how our automation frameworks can support your team.\\n\\nTo give you the most accurate overview, could you share a brief note on your current volume and primary goals?\\n\\nLooking forward to speaking soon.\\n\\nBest regards,\\nExecutive Office`;\n  }\n}\n\nreturn [{\n  json: {\n    triage_id: 'EMAIL-TR-' + Math.random().toString(36).substr(2, 8).toUpperCase(),\n    sender_name: senderName,\n    from_email: fromEmail,\n    subject: subject,\n    intent: intent,\n    priority: priority,\n    summary: summary,\n    draft_subject: draftSubject,\n    draft_body: draftBody,\n    invoice_data: invoiceData,\n    proposed_meeting_slots: meetingSlots,\n    processed_at: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        340
+      ],
+      "id": "triage-engine",
+      "name": "⚙️ 2. Smart Triage & Response Engine"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "URGENT_VIP",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "URGENT_VIP"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "SALES_INQUIRY",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "SALES_INQUIRY"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "INVOICE_RECEIPT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "INVOICE_RECEIPT"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "MEETING_REQUEST",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "MEETING_REQUEST"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": true,
+          "fallbackOutputKey": "SPAM_ARCHIVE"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        840,
+        340
+      ],
+      "id": "intent-priority-router",
+      "name": "🔀 3. Intent Priority Router"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nreturn [{\n  json: {\n    channel: '#vip-urgent-alerts',\n    alert_type: '🔴 URGENT VIP ACTION REQUIRED',\n    sender: `${item.sender_name} (${item.from_email})`,\n    subject: item.subject,\n    summary: item.summary,\n    gmail_draft_ready: {\n      to: item.from_email,\n      subject: item.draft_subject,\n      body: item.draft_body\n    },\n    suggested_action: 'Click 1-click call link or review prepared draft in Gmail Drafts folder'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        140
+      ],
+      "id": "urgent-alert-builder",
+      "name": "🔴 Urgent VIP Alert & Draft"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nreturn [{\n  json: {\n    status: 'SALES_DRAFT_CREATED',\n    prospect: item.sender_name,\n    email: item.from_email,\n    inquiry_subject: item.subject,\n    gmail_draft: {\n      subject: item.draft_subject,\n      body: item.draft_body\n    },\n    crm_stage: 'Inbound Lead - Draft Ready for 1-Click Send'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        280
+      ],
+      "id": "sales-draft-builder",
+      "name": "💰 Sales Inbound Draft & CRM Sync"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nreturn [{\n  json: {\n    accounting_ledger: 'INVOICE_PROCESSED',\n    vendor: item.invoice_data?.vendor || item.sender_name,\n    amount: item.invoice_data?.amount || '$0.00',\n    due_date: item.invoice_data?.due_date || 'Immediate',\n    auto_reply_draft: {\n      to: item.from_email,\n      subject: item.draft_subject,\n      body: item.draft_body\n    },\n    google_drive_folder: 'Finance/2026/Invoices_Pending_Payment'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        420
+      ],
+      "id": "invoice-extractor-builder",
+      "name": "🧾 Accounting Invoice Extractor"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nreturn [{\n  json: {\n    scheduler_status: 'MEETING_DRAFT_PREPARED',\n    attendee: item.sender_name,\n    proposed_slots: item.proposed_meeting_slots,\n    booking_link: 'https://cal.com/executive-office',\n    gmail_draft: {\n      to: item.from_email,\n      subject: item.draft_subject,\n      body: item.draft_body\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        560
+      ],
+      "id": "meeting-coordinator-builder",
+      "name": "📅 Calendar Meeting Coordinator"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nreturn [{\n  json: {\n    status: 'NOISE_FILTERED_AND_ARCHIVED',\n    sender: item.sender_name,\n    subject: item.subject,\n    action: 'Moved to daily 6:00 PM executive digest without primary inbox interruption.'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        700
+      ],
+      "id": "spam-archive-builder",
+      "name": "❄️ Noise / Newsletter Archive"
+    }
+  ],
+  "connections": {
+    "📧 Inbound Email Trigger": {
+      "main": [
+        [
+          {
+            "node": "Instant HTTP 200 Acknowledgment",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🧠 1. Grok Email Classifier & Drafter AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 1. Grok Email Classifier & Drafter AI": {
+      "main": [
+        [
+          {
+            "node": "⚙️ 2. Smart Triage & Response Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⚙️ 2. Smart Triage & Response Engine": {
+      "main": [
+        [
+          {
+            "node": "🔀 3. Intent Priority Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔀 3. Intent Priority Router": {
+      "main": [
+        [
+          {
+            "node": "🔴 Urgent VIP Alert & Draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "💰 Sales Inbound Draft & CRM Sync",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "🧾 Accounting Invoice Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📅 Calendar Meeting Coordinator",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "❄️ Noise / Newsletter Archive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,266 @@
+{
+  "id": "lead-routing-01",
+  "name": "B2B Inbound Lead Routing & Instant Speed-to-Lead",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ],
+      "id": "webhook-inbound-lead",
+      "name": "Inbound Lead Webhook",
+      "webhookId": "lead-ingest"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"success\",\n  \"message\": \"Lead successfully received and queued for speed-to-lead routing\",\n  \"received_at\": \"={{ $now }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        420,
+        180
+      ],
+      "id": "respond-to-webhook",
+      "name": "Instant HTTP 200 Response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract incoming lead payload\nconst body = $input.first().json.body || $input.first().json;\n\nconst fullName = body.full_name || `${body.first_name || ''} ${body.last_name || ''}`.trim() || 'Valued Prospect';\nconst email = body.email || 'unknown@domain.com';\nconst phone = body.phone || 'N/A';\nconst company = body.company || 'Private Business';\nconst companySize = parseInt(body.company_size || body.team_size || 10, 10);\nconst budget = parseFloat(body.budget || 0);\nconst timeline = (body.timeline || 'within_month').toLowerCase();\nconst message = body.message || body.notes || 'Inquiry regarding B2B services';\nconst source = body.source || 'Website Contact Form';\n\n// Intelligent Lead Scoring Algorithm\nlet score = 30; // base score\nlet reasons = [];\n\n// 1. Budget Evaluation\nif (budget >= 10000) {\n  score += 35;\n  reasons.push('Enterprise Budget ($10k+)');\n} else if (budget >= 3000) {\n  score += 25;\n  reasons.push('Mid-Market Budget ($3k-$10k)');\n} else if (budget > 0 && budget < 1000) {\n  score -= 10;\n  reasons.push('Low Budget (<$1k)');\n}\n\n// 2. Timeline Urgency\nif (timeline.includes('immediately') || timeline.includes('urgent') || timeline.includes('this_week')) {\n  score += 25;\n  reasons.push('Immediate/Urgent Timeline');\n} else if (timeline.includes('month')) {\n  score += 15;\n  reasons.push('Standard 30-day Timeline');\n} else if (timeline.includes('exploring') || timeline.includes('someday')) {\n  score -= 15;\n  reasons.push('Passive/Exploring');\n}\n\n// 3. Company Scale\nif (companySize >= 50) {\n  score += 15;\n  reasons.push(`Established Team (${companySize} employees)`);\n} else if (companySize >= 10) {\n  score += 10;\n  reasons.push(`Growing Team (${companySize} employees)`);\n}\n\n// 4. Intent Keywords in Message\nconst lowerMsg = message.toLowerCase();\nif (lowerMsg.includes('hire') || lowerMsg.includes('contract') || lowerMsg.includes('proposal') || lowerMsg.includes('demo')) {\n  score += 15;\n  reasons.push('High-Intent Keywords Detected');\n}\nif (lowerMsg.includes('seo service') || lowerMsg.includes('guest post') || lowerMsg.includes('crypto')) {\n  score = 10; // Spam flag\n  reasons.push('Possible Spam / Vendor Pitch');\n}\n\n// Clamp score between 0 and 100\nscore = Math.max(0, Math.min(100, score));\n\n// Determine Priority Tier\nlet tier = 'COLD';\nlet nextAction = 'Add to marketing nurture newsletter list';\n\nif (score >= 75) {\n  tier = 'HOT';\n  nextAction = 'CALL/SMS IMMEDIATELY (Target: < 5 minute response window)';\n} else if (score >= 40) {\n  tier = 'WARM';\n  nextAction = 'Send automated booking calendar link & case study PDF within 30 mins';\n} else {\n  tier = 'COLD';\n  nextAction = 'Low priority / spam - store in archive without alerting sales reps';\n}\n\nreturn [{\n  json: {\n    lead_id: 'LEAD-' + Math.random().toString(36).substr(2, 9).toUpperCase(),\n    full_name: fullName,\n    email: email,\n    phone: phone,\n    company: company,\n    company_size: companySize,\n    budget: budget,\n    timeline: timeline,\n    message: message,\n    source: source,\n    lead_score: score,\n    priority_tier: tier,\n    score_factors: reasons.join(' | '),\n    recommended_action: nextAction,\n    processed_at: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        360
+      ],
+      "id": "ai-lead-scoring",
+      "name": "AI Lead Scorer & Enricher"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.priority_tier }}",
+                    "rightValue": "HOT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "HOT_LEAD"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.priority_tier }}",
+                    "rightValue": "WARM",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "WARM_LEAD"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": true,
+          "fallbackOutputKey": "COLD_LEAD"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        680,
+        360
+      ],
+      "id": "priority-router",
+      "name": "Priority Router"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "alert_channel",
+              "value": "#sales-urgent-leads"
+            },
+            {
+              "name": "notification_title",
+              "value": "=🔥 URGENT: High Value Lead Received (Score: {{ $json.lead_score }}/100)"
+            },
+            {
+              "name": "formatted_alert",
+              "value": "=🚨 **SPEED-TO-LEAD ACTION REQUIRED**\n\n👤 **Lead:** {{ $json.full_name }} ({{ $json.company }})\n📧 **Email:** [{{ $json.email }}](mailto:{{ $json.email }})\n📞 **Phone:** [{{ $json.phone }}](tel:{{ $json.phone }})\n💰 **Budget:** ${{ $json.budget }}\n⏱️ **Timeline:** {{ $json.timeline }}\n📊 **Score Breakdown:** {{ $json.score_factors }}\n\n💬 **Message:**\n\"{{ $json.message }}\"\n\n👉 **Next Action:** {{ $json.recommended_action }}"
+            },
+            {
+              "name": "crm_status",
+              "value": "HOT_OPPORTUNITY_UNASSIGNED"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        980,
+        220
+      ],
+      "id": "hot-lead-alert-builder",
+      "name": "🔥 HOT: Urgent Alert Builder"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "crm_status",
+              "value": "WARM_NURTURE_QUEUED"
+            },
+            {
+              "name": "nurture_campaign",
+              "value": "B2B_Standard_Welcome_Sequence"
+            },
+            {
+              "name": "email_subject",
+              "value": "=Thank you for reaching out, {{ $json.full_name }}! Here is our case study library"
+            },
+            {
+              "name": "notification_summary",
+              "value": "=⚡ WARM Lead Logged: {{ $json.full_name }} ({{ $json.company }}) - Score: {{ $json.lead_score }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        980,
+        380
+      ],
+      "id": "warm-lead-builder",
+      "name": "⚡ WARM: Nurture Queue Builder"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "crm_status",
+              "value": "ARCHIVED_OR_UNQUALIFIED"
+            },
+            {
+              "name": "action_taken",
+              "value": "Saved to low-priority archive. No sales notification triggered."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        980,
+        540
+      ],
+      "id": "cold-lead-builder",
+      "name": "❄️ COLD: Archive & Log"
+    }
+  ],
+  "connections": {
+    "Inbound Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Instant HTTP 200 Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "AI Lead Scorer & Enricher",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Lead Scorer & Enricher": {
+      "main": [
+        [
+          {
+            "node": "Priority Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Priority Router": {
+      "main": [
+        [
+          {
+            "node": "🔥 HOT: Urgent Alert Builder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "⚡ WARM: Nurture Queue Builder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "❄️ COLD: Archive & Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
